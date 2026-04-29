@@ -1,0 +1,193 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>基金持仓实时股票分析台</title>
+    <link rel="stylesheet" href="styles.css">
+  </head>
+  <body>
+    <main class="app-shell" aria-label="基金持仓实时股票分析台">
+      <header class="topbar">
+        <div class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 44 44" focusable="false">
+            <path d="M7 29.8 18.3 18l6.8 6.7L37 11.8v20.4c0 2.7-2.1 4.8-4.8 4.8H11.8C9.1 37 7 34.9 7 32.2z"></path>
+            <path d="M11.2 30.4h21.4M18.4 18v12.4M25.2 24.7v5.7M32.6 16.8v13.6"></path>
+          </svg>
+        </div>
+        <div>
+          <p class="eyebrow">FUND POSITION LIVE DESK</p>
+          <h1>基金持仓实时股票分析台</h1>
+        </div>
+        <div class="market-clock" aria-label="行情时间">
+          <span id="marketState">等待行情</span>
+          <strong id="clock">--:--:--</strong>
+        </div>
+      </header>
+
+      <section class="control-band" aria-label="基金查询">
+        <form id="fundForm" class="search-box">
+          <label for="fundCode">基金代码</label>
+          <div class="search-line">
+            <input id="fundCode" inputmode="numeric" autocomplete="off" maxlength="6" value="110022" placeholder="例如 110022">
+            <button type="submit" class="primary-btn">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m21 21-4.8-4.8M10.8 18a7.2 7.2 0 1 1 0-14.4 7.2 7.2 0 0 1 0 14.4z"></path></svg>
+              分析
+            </button>
+          </div>
+        </form>
+        <div class="quick-funds" aria-label="常用基金">
+          <button type="button" data-fund="018048">018048</button>
+          <button type="button" data-fund="013083">013083</button>
+          <button type="button" data-fund="110022">易方达消费</button>
+          <button type="button" data-fund="005827">易方达蓝筹</button>
+          <button type="button" data-fund="161725">招商中证白酒</button>
+          <button type="button" data-fund="003096">中欧医疗健康</button>
+        </div>
+        <div class="action-row">
+          <button id="refreshBtn" type="button" class="icon-text-btn">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 0 1-14.7 4.4M4 12A8 8 0 0 1 18.7 7.6M18 3v5h-5M6 21v-5h5"></path></svg>
+            刷新
+          </button>
+          <label class="auto-toggle">
+            <input id="autoRefresh" type="checkbox" checked>
+            <span>30 秒自动刷新</span>
+          </label>
+        </div>
+      </section>
+
+      <section class="fund-strip" aria-label="基金概览">
+        <div class="fund-title">
+          <span class="fund-code" id="activeFundCode">110022</span>
+          <div>
+            <h2 id="fundName">正在读取基金</h2>
+            <p id="fundMeta">持仓来自最近公开披露，行情来自实时个股报价。</p>
+          </div>
+        </div>
+        <div class="mini-ledger" aria-label="基金估算">
+          <div class="kpi-card estimate-card">
+            <span>估算净值</span>
+            <strong id="fundEstimate">--</strong>
+          </div>
+          <div class="kpi-card change-card">
+            <span>估算涨跌</span>
+            <strong id="fundChange">--</strong>
+          </div>
+          <div class="kpi-card weighted-card">
+            <span>披露持仓贡献</span>
+            <strong id="weightedMove">--</strong>
+          </div>
+          <div class="kpi-card update-card">
+            <span>更新时间</span>
+            <strong id="lastUpdate">--</strong>
+          </div>
+          <div class="kpi-card amount-card">
+            <span>投资金额</span>
+            <label class="amount-field" for="investmentAmount">
+              <b>¥</b>
+              <input id="investmentAmount" inputmode="decimal" autocomplete="off" placeholder="10000">
+            </label>
+          </div>
+          <div class="kpi-card income-card">
+            <span>今日收益</span>
+            <strong id="todayIncome">--</strong>
+            <small id="incomeMeta">输入金额后计算</small>
+          </div>
+        </div>
+      </section>
+
+      <section class="dashboard-grid">
+        <section class="main-panel" aria-label="持仓股票分析">
+          <div class="panel-head">
+            <div>
+              <p class="eyebrow">CONTRIBUTION MAP</p>
+              <h2>重仓股实时贡献</h2>
+            </div>
+            <div class="segmented" role="tablist" aria-label="表格视图">
+              <button type="button" data-view="all" class="active">全部</button>
+              <button type="button" data-view="gain">上涨</button>
+              <button type="button" data-view="loss">下跌</button>
+            </div>
+          </div>
+
+          <div class="contribution-rail" id="contributionRail" aria-label="贡献条形图"></div>
+
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>股票</th>
+                  <th>持仓占比</th>
+                  <th>现价</th>
+                  <th>涨跌幅</th>
+                  <th>贡献</th>
+                  <th>成交额</th>
+                  <th>状态</th>
+                </tr>
+              </thead>
+              <tbody id="holdingsBody"></tbody>
+            </table>
+          </div>
+        </section>
+
+        <aside class="side-stack" aria-label="分析摘要">
+          <section class="metric-panel exposure-panel">
+            <div class="panel-head compact">
+              <div>
+                <p class="eyebrow">EXPOSURE</p>
+                <h2>仓位暴露</h2>
+              </div>
+              <span id="holdingCount">0 只</span>
+            </div>
+            <div class="donut-row">
+              <div class="donut" id="positiveDonut" style="--value: 0">
+                <span id="positiveRatio">0%</span>
+              </div>
+              <div class="donut-copy">
+                <strong id="breadthText">等待数据</strong>
+                <p id="breadthDetail">上涨家数、下跌家数和贡献方向会在行情返回后更新。</p>
+              </div>
+            </div>
+            <div class="risk-bars">
+              <div>
+                <span>前三集中度</span>
+                <strong id="top3Weight">--</strong>
+                <i id="top3Bar"></i>
+              </div>
+              <div>
+                <span>前十覆盖</span>
+                <strong id="top10Weight">--</strong>
+                <i id="top10Bar"></i>
+              </div>
+            </div>
+          </section>
+
+          <section class="metric-panel">
+            <div class="panel-head compact">
+              <div>
+                <p class="eyebrow">DRIVERS</p>
+                <h2>主导因素</h2>
+              </div>
+            </div>
+            <div class="driver-list" id="driverList"></div>
+          </section>
+
+          <section class="metric-panel manual-panel">
+            <div class="panel-head compact">
+              <div>
+                <p class="eyebrow">CUSTOM</p>
+                <h2>自定义股票池</h2>
+              </div>
+            </div>
+            <textarea id="manualInput" spellcheck="false" placeholder="600519 贵州茅台 9.8&#10;000858 五粮液 8.1&#10;300750 宁德时代 6.6"></textarea>
+            <button id="manualBtn" type="button" class="secondary-btn">用自定义持仓分析</button>
+          </section>
+        </aside>
+      </section>
+
+      <div id="toast" class="toast" role="status" aria-live="polite"></div>
+    </main>
+
+    <script src="game.js"></script>
+  </body>
+</html>
