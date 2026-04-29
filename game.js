@@ -404,87 +404,100 @@ function fallbackQuoteMap(holdings) {
 
 async function loadFund(code, options = {}) {
   state.fundCode = normalizeCode(code);
+  const isSoftRefresh = Boolean(options.silent && state.rows.length && state.fund && state.fund.code === state.fundCode);
   els.activeFundCode.textContent = state.fundCode;
   els.fundCode.value = state.fundCode;
-  setLoading();
-
-  let valuation = null;
-  let fund = null;
-  let usedFallbackHoldings = false;
-  let usedFallbackQuotes = false;
+  if (isSoftRefresh) setRefreshState(true);
+  else setLoading();
 
   try {
-    [valuation, fund] = await Promise.all([
-      fetchFundValuation(state.fundCode),
-      fetchFundHoldings(state.fundCode),
-    ]);
-  } catch (error) {
-    usedFallbackHoldings = true;
-    fund = FUND_FALLBACKS[state.fundCode] || {
-      name: `基金 ${state.fundCode}`,
-      report: "自定义示例持仓",
-      holdings: FUND_FALLBACKS["110022"].holdings,
+    let valuation = null;
+    let fund = null;
+    let usedFallbackHoldings = false;
+    let usedFallbackQuotes = false;
+
+    try {
+      [valuation, fund] = await Promise.all([
+        fetchFundValuation(state.fundCode),
+        fetchFundHoldings(state.fundCode),
+      ]);
+    } catch (error) {
+      usedFallbackHoldings = true;
+      fund = FUND_FALLBACKS[state.fundCode] || {
+        name: `基金 ${state.fundCode}`,
+        report: "自定义示例持仓",
+        holdings: FUND_FALLBACKS["110022"].holdings,
+      };
+      valuation = await fetchFundValuation(state.fundCode);
+    }
+
+    fund.holdings = fund.holdings.map(normalizeHolding).filter((item) => item.code && item.weight > 0);
+    if (!fund.holdings.length) {
+      usedFallbackHoldings = true;
+      const fallback = FUND_FALLBACKS[state.fundCode] || FUND_FALLBACKS["110022"];
+      fund = {
+        ...fallback,
+        name: fund.name || fallback.name,
+        holdings: fallback.holdings.map(normalizeHolding),
+      };
+    }
+    if (valuation && valuation.name) fund.name = valuation.name;
+
+    let quoteMap;
+    try {
+      quoteMap = await fetchQuotes(fund.holdings);
+    } catch (error) {
+      usedFallbackQuotes = true;
+      quoteMap = fallbackQuoteMap(fund.holdings);
+    }
+
+    state.fund = {
+      code: state.fundCode,
+      name: fund.name,
+      report: fund.report,
+      valuation,
+      usedFallbackHoldings,
+      usedFallbackQuotes,
     };
-    valuation = await fetchFundValuation(state.fundCode);
+
+    state.rows = fund.holdings.map((holding) => {
+      const quote = quoteMap.get(holding.code) || fallbackQuoteMap([holding]).get(holding.code);
+      const pct = Number.isFinite(quote.pct) ? quote.pct : 0;
+      return {
+        ...holding,
+        name: quote.name || holding.name,
+        price: quote.price,
+        pct,
+        change: quote.change,
+        amount: quote.amount,
+        source: quote.source,
+        contribution: (holding.weight * pct) / 100,
+      };
+    }).sort((a, b) => Math.abs(b.contribution) - Math.abs(a.contribution));
+
+    renderAll();
+    const parts = [];
+    if (usedFallbackHoldings) parts.push("持仓使用样例");
+    if (usedFallbackQuotes) parts.push("行情使用样例");
+    showToast(parts.length ? `${parts.join("，")}，接口恢复后刷新即可。` : options.silent ? "" : "实时行情已更新。");
+  } finally {
+    if (isSoftRefresh) setRefreshState(false);
   }
-
-  fund.holdings = fund.holdings.map(normalizeHolding).filter((item) => item.code && item.weight > 0);
-  if (!fund.holdings.length) {
-    usedFallbackHoldings = true;
-    const fallback = FUND_FALLBACKS[state.fundCode] || FUND_FALLBACKS["110022"];
-    fund = {
-      ...fallback,
-      name: fund.name || fallback.name,
-      holdings: fallback.holdings.map(normalizeHolding),
-    };
-  }
-  if (valuation && valuation.name) fund.name = valuation.name;
-
-  let quoteMap;
-  try {
-    quoteMap = await fetchQuotes(fund.holdings);
-  } catch (error) {
-    usedFallbackQuotes = true;
-    quoteMap = fallbackQuoteMap(fund.holdings);
-  }
-
-  state.fund = {
-    code: state.fundCode,
-    name: fund.name,
-    report: fund.report,
-    valuation,
-    usedFallbackHoldings,
-    usedFallbackQuotes,
-  };
-
-  state.rows = fund.holdings.map((holding) => {
-    const quote = quoteMap.get(holding.code) || fallbackQuoteMap([holding]).get(holding.code);
-    const pct = Number.isFinite(quote.pct) ? quote.pct : 0;
-    return {
-      ...holding,
-      name: quote.name || holding.name,
-      price: quote.price,
-      pct,
-      change: quote.change,
-      amount: quote.amount,
-      source: quote.source,
-      contribution: (holding.weight * pct) / 100,
-    };
-  }).sort((a, b) => Math.abs(b.contribution) - Math.abs(a.contribution));
-
-  renderAll();
-  const parts = [];
-  if (usedFallbackHoldings) parts.push("持仓使用样例");
-  if (usedFallbackQuotes) parts.push("行情使用样例");
-  showToast(parts.length ? `${parts.join("，")}，接口恢复后刷新即可。` : options.silent ? "" : "实时行情已更新。");
 }
 
 function setLoading() {
+  setRefreshState(false);
   els.fundName.textContent = "正在读取基金";
   els.fundMeta.textContent = "正在同步公开持仓和实时行情。";
   els.holdingsBody.innerHTML = `<tr class="loading-row"><td colspan="7">正在加载...</td></tr>`;
   els.contributionRail.innerHTML = "";
   els.driverList.innerHTML = "";
+}
+
+function setRefreshState(active) {
+  document.body.classList.toggle("is-refreshing", active);
+  els.refreshBtn.classList.toggle("is-updating", active);
+  els.refreshBtn.setAttribute("aria-busy", active ? "true" : "false");
 }
 
 function filteredRows() {
@@ -669,45 +682,51 @@ function parseManualHoldings(text) {
   }).filter(Boolean);
 }
 
-async function loadManual() {
+async function loadManual(options = {}) {
   const holdings = parseManualHoldings(els.manualInput.value);
   if (!holdings.length) {
-    showToast("自定义持仓格式需要包含：股票代码 名称 权重。");
+    if (!options.silent) showToast("自定义持仓格式需要包含：股票代码 名称 权重。");
     return;
   }
-  setLoading();
-  let quoteMap;
-  let usedFallbackQuotes = false;
+  const isSoftRefresh = Boolean(options.silent && state.rows.length && state.fund && state.fund.code === "CUSTOM");
+  if (isSoftRefresh) setRefreshState(true);
+  else setLoading();
   try {
-    quoteMap = await fetchQuotes(holdings);
-  } catch (error) {
-    usedFallbackQuotes = true;
-    quoteMap = fallbackQuoteMap(holdings);
-  }
+    let quoteMap;
+    let usedFallbackQuotes = false;
+    try {
+      quoteMap = await fetchQuotes(holdings);
+    } catch (error) {
+      usedFallbackQuotes = true;
+      quoteMap = fallbackQuoteMap(holdings);
+    }
 
-  state.fund = {
-    code: "CUSTOM",
-    name: "自定义股票池",
-    report: "手动输入持仓",
-    valuation: null,
-    usedFallbackHoldings: false,
-    usedFallbackQuotes,
-  };
-  state.rows = holdings.map((holding) => {
-    const quote = quoteMap.get(holding.code) || fallbackQuoteMap([holding]).get(holding.code);
-    return {
-      ...holding,
-      name: quote.name || holding.name,
-      price: quote.price,
-      pct: quote.pct || 0,
-      change: quote.change,
-      amount: quote.amount,
-      source: quote.source,
-      contribution: (holding.weight * (quote.pct || 0)) / 100,
+    state.fund = {
+      code: "CUSTOM",
+      name: "自定义股票池",
+      report: "手动输入持仓",
+      valuation: null,
+      usedFallbackHoldings: false,
+      usedFallbackQuotes,
     };
-  }).sort((a, b) => Math.abs(b.contribution) - Math.abs(a.contribution));
-  renderAll();
-  showToast(usedFallbackQuotes ? "自定义股票池已使用样例行情。" : "自定义股票池已更新。");
+    state.rows = holdings.map((holding) => {
+      const quote = quoteMap.get(holding.code) || fallbackQuoteMap([holding]).get(holding.code);
+      return {
+        ...holding,
+        name: quote.name || holding.name,
+        price: quote.price,
+        pct: quote.pct || 0,
+        change: quote.change,
+        amount: quote.amount,
+        source: quote.source,
+        contribution: (holding.weight * (quote.pct || 0)) / 100,
+      };
+    }).sort((a, b) => Math.abs(b.contribution) - Math.abs(a.contribution));
+    renderAll();
+    showToast(options.silent ? "" : usedFallbackQuotes ? "自定义股票池已使用样例行情。" : "自定义股票池已更新。");
+  } finally {
+    if (isSoftRefresh) setRefreshState(false);
+  }
 }
 
 function showToast(message) {
@@ -737,7 +756,7 @@ function setupAutoRefresh() {
   if (!els.autoRefresh.checked) return;
   state.autoTimer = setInterval(() => {
     if (state.fund && state.fund.code === "CUSTOM") {
-      loadManual();
+      loadManual({ silent: true });
     } else {
       loadFund(state.fundCode, { silent: true });
     }

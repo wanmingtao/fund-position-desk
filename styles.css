@@ -358,6 +358,20 @@ textarea:focus {
   padding: 0 14px;
 }
 
+.icon-text-btn.is-updating svg {
+  animation: refreshSpin 900ms linear infinite;
+}
+
+body.is-refreshing .market-clock {
+  border-color: rgba(255, 255, 255, 0.28);
+}
+
+@keyframes refreshSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
 .auto-toggle {
   min-height: 42px;
   display: inline-flex;
